@@ -7,7 +7,7 @@
 # Run:    docker run --rm -it -v "$PWD:/workspace" -w /workspace agentden:latest
 #
 
-FROM node:22-bookworm-slim
+FROM node:26-bookworm-slim
 
 # Fail the build if any command in a pipe fails (e.g. a broken curl | sh).
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
