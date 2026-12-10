@@ -108,7 +108,7 @@ Nothing that is unticked here, and not needed by a ticked agent, may be present 
 
 ### A5. Ports and keys
 
-Ticked ports are published to `127.0.0.1` only (host:container, same number on both sides).
+Ticked ports are published to `127.0.0.1` only (host:container, same number on both sides). Sidecars from A6.1 need no entry here: `dev` reaches them on the compose network by service name.
 
 - [ ] 3000: Node, React, Next.js
 - [ ] 5173: Vite
@@ -135,6 +135,15 @@ If none is ticked, each agent uses its own login flow, and the login is kept in 
 - [ ] Allow user-space installs at runtime: keep `~/.local/share/mise` on a volume so an agent can add a runtime version without `sudo`
 - [ ] Restart policy `unless-stopped`, so the container and Herdr sessions return after a reboot
 - [ ] Memory and CPU limits: memory ___ CPUs ___
+
+### A6.1 Dev services beside the container
+
+Compose sidecars that run next to `dev`, in the same project and on the same network, so agents reach them by service name without a Docker daemon inside `dev`. Nothing here is installed in the image. Tick the ones you want; the implementer picks the image digest, version, credentials, data volume, healthcheck and ports.
+
+- [ ] **PostgreSQL**
+- [ ] **SQL Server**
+- [ ] **Redis**
+- [ ] **Mailpit**: catches outgoing mail and shows it in a web UI
 
 ### A7. Git remote access
 
@@ -292,6 +301,8 @@ Behaviour depends on the mode ticked in A7. In every mode:
 | `ssh` | `~/.ssh` | Git Mode 3, generated-key variant |
 | `mise` | `~/.local/share/mise` | Only if the A6 runtime-install option is ticked |
 
+**Sidecars (A6.1).** A ticked service is a separate compose service next to `dev`, with its own named volume for data. It is not part of the image and its volume is never mounted into `dev`; agents reach it over the compose network.
+
 ### B7. Terminal behaviour
 
 - **No terminal emulator goes in the image.** Ghostty, foot, iTerm2 and similar run on the host. The container only runs the programs inside them.
@@ -383,7 +394,7 @@ The build context must contain only what the Dockerfile copies. Otherwise a `wor
 
 ### C3. compose.yaml
 
-- **One service, `dev`**, built from the local Dockerfile, long-lived, entered with `docker compose exec`. No `command` that starts an app. Do not set `init: true` if `tini` is the entrypoint.
+- **One service, `dev`**, built from the local Dockerfile, long-lived, entered with `docker compose exec`. No `command` that starts an app. Do not set `init: true` if `tini` is the entrypoint. Plus **one service per sidecar ticked in A6.1**, described below.
 - **Names come from `COMPOSE_PROJECT_NAME`** (in `.env`). It prefixes container and volume names, so two projects never share volumes.
 - **Identity from the environment.** `GIT_USER_NAME` and `GIT_USER_EMAIL` are required (`${VAR:?message}`) and mapped to the four Git author and committer variables.
 - **Git remote access** follows the mode ticked in A7. Mode 1: no credentials, nothing extra. Mode 2: `GH_TOKEN` passed by name (token variant) or the `gh` volume (login variant). Mode 3: a read-only bind mount of `${SSH_KEY_PATH}` (key file variant), the `ssh` volume (generated variant), or the agent socket plus `SSH_AUTH_SOCK` (agent variant).
@@ -391,6 +402,7 @@ The build context must contain only what the Dockerfile copies. Otherwise a `wor
 - **Build args** for `USER_UID`, `USER_GID` and the version of every ticked runtime, agent and tool, each with a default.
 - **Workspace bind mount:** `${WORKSPACE_DIR:?set WORKSPACE_DIR in .env}:/workspace`. Required, no default, so it can never silently mount an empty folder.
 - **Named volumes** from the B6 table, only the ones that apply to the ticked items.
+- **Sidecars** (A6.1): each ticked service uses its project's official image, pinned, with its data in a named volume, credentials from `.env` passed by name only, a healthcheck and `restart` per A6. It joins the same network as `dev`, so no port has to be published; if one is, bind it to `127.0.0.1` like A5. Never `privileged`, never host networking. Keep `no-new-privileges` and `pids_limit` where the image still starts, but do not force `cap_drop: [ALL]` on an entrypoint that needs to chown its data directory before dropping privileges (the Postgres image does).
 - **Ports** ticked in A5, always bound to `127.0.0.1`. Apps inside must listen on `0.0.0.0`, not `localhost`. If two projects run at once, use variables, for example `127.0.0.1:${WEB_PORT:-3000}:3000`.
 - **Hardening** from B4.
 - **Options** ticked in A6 become real settings. Unticked ones may appear commented out with a one-line comment.
@@ -406,6 +418,7 @@ One line per variable the compose file substitutes, each with a short comment sa
 - `TZ`: time zone inside the container.
 - One pinned version per ticked runtime, agent and tool (for example `PI_VERSION`, `HERDR_VERSION`, `MATTPOCOCK_SKILLS_REF`), each matching a build arg in `compose.yaml`.
 - The A7 credentials that apply (`GH_TOKEN` or `SSH_KEY_PATH`) and the A5 provider keys, named exactly as in `compose.yaml`, with empty values.
+- Credentials for the A6.1 sidecars that need them (`POSTGRES_PASSWORD`, `MSSQL_SA_PASSWORD`, and so on), named exactly as in `compose.yaml`, with a placeholder value that must be changed.
 
 ### C5. Shape of compose.yaml
 
@@ -441,8 +454,11 @@ services:
     pids_limit: <from B4>
     ports: <from A5>
 
+  # <one service per sidecar ticked in A6.1: image, environment, volume, healthcheck>
+
 volumes:
   <one per B6 row that applies>
+  # <one per A6.1 sidecar that stores data>
 ```
 
 
@@ -452,4 +468,5 @@ volumes:
 - Enter as `dev`: `./shell.sh`, then run `herdr`. Start each agent in its own pane.
 - Enter as root for maintenance: `./admin-shell.sh`.
 - Read what an agent asked for with `sudo`: `docker compose exec dev cat ~/.local/state/sudo-requests.log`.
-- Stop: `docker compose down`. Volumes survive. `docker compose down -v` deletes them, including every agent's login and Herdr's sessions.
+- Stop: `docker compose down`. Volumes survive. `docker compose down -v` deletes them, including every agent's login, Herdr's sessions and the sidecars' data.
+- Sidecars (A6.1): `docker compose up -d` starts them with `dev`. From inside `dev` they are reachable by service name, for example `db:5432`, `mssql:1433`, `redis:6379` and `mailpit:1025`. The README gives the connection string for each ticked service and, where a web UI exists, its `127.0.0.1` URL.
