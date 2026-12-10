@@ -1,0 +1,7 @@
+# Send nothing by default; whitelist what the Dockerfile COPYs.
+*
+# Real files copied with COPY --chmod, so the ignore file must let them through.
+!rootfs/
+!rootfs/**
+# The entrypoint lives at the context root, not under rootfs/.
+!entrypoint.sh

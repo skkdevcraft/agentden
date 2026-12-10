@@ -1,0 +1,91 @@
+#!/bin/sh
+# Install or refresh the agent skills this image ships with (prompt A8).
+#
+# Run from two places, by design:
+#   - the Dockerfile, so the image has its skills before the first start;
+#   - the entrypoint, because ~/.local/state is a volume whose stamp would
+#     otherwise be empty, and because the Herdr skill must match the Herdr
+#     binary that is actually installed.
+#
+# It is idempotent: it writes a stamp with the pinned inputs and exits without
+# touching the network when the stamp still describes the installed set.
+# It never fails container start: without a network it warns and returns 0.
+#
+# Skills land in ~/.agents/skills, the Agent Skills standard location that Pi
+# reads. That path is deliberately not one of the volumes, so what the image
+# installed stays visible.
+
+set -eu
+
+HOME="${HOME:-/home/dev}"
+export HOME
+
+SKILLS_CLI_VERSION="${SKILLS_CLI_VERSION:-1.10.1}"
+MATTPOCOCK_SKILLS_REF="${MATTPOCOCK_SKILLS_REF:-de544d8daf3a6da0c6e55fee8b0c136bef0b1b8e}"
+AGENT="pi"
+
+SKILLS_DIR="$HOME/.agents/skills"
+STAMP="$HOME/.local/state/skills.stamp"
+
+# The CLI reports anonymous usage statistics by default. This image is meant to
+# be quiet, so turn that off.
+DISABLE_TELEMETRY=1
+export DISABLE_TELEMETRY
+
+log() { printf 'install-skills: %s\n' "$*" >&2; }
+
+mkdir -p "$SKILLS_DIR" "$(dirname "$STAMP")"
+
+# Everything that determines the installed set, in one string. Change any of
+# these and the next start reinstalls.
+desired="skills-cli=${SKILLS_CLI_VERSION}
+mattpocock/skills=${MATTPOCOCK_SKILLS_REF}
+agent=${AGENT}"
+
+if [ -f "$STAMP" ] && [ "$(cat "$STAMP")" = "$desired" ]; then
+  exit 0
+fi
+
+installed=1
+
+# Matt Pocock's skills, pinned to a commit. `--copy` keeps real files in the
+# skills directory instead of symlinks into a shared store, so the result is
+# what it looks like. Public HTTPS only: no credentials are available or needed.
+if ! command -v npx >/dev/null 2>&1; then
+  log "warning: npx not on PATH; Matt Pocock's skills were not installed"
+  installed=0
+elif ! npx --yes "skills@${SKILLS_CLI_VERSION}" add \
+      "mattpocock/skills@${MATTPOCOCK_SKILLS_REF}" \
+      --skill '*' \
+      --global \
+      --agent "$AGENT" \
+      --copy \
+      --yes; then
+  log "warning: could not install mattpocock/skills (no network?); continuing"
+  installed=0
+fi
+
+# The Herdr skill comes from the installed binary, not a repository, so it
+# always describes the Herdr version in this image and needs no network.
+if command -v herdr >/dev/null 2>&1; then
+  tmp="$SKILLS_DIR/.herdr-skill.$$"
+  if herdr --skill >"$tmp" 2>/dev/null; then
+    mkdir -p "$SKILLS_DIR/herdr"
+    mv "$tmp" "$SKILLS_DIR/herdr/SKILL.md"
+  else
+    rm -f "$tmp"
+    log "warning: herdr --skill failed; the Herdr skill was not installed"
+    installed=0
+  fi
+else
+  log "warning: herdr not found; the Herdr skill was not installed"
+  installed=0
+fi
+
+# Only a complete install earns a stamp, so a partial one is retried next start.
+if [ "$installed" = 1 ]; then
+  printf '%s\n' "$desired" >"$STAMP"
+  log "skills installed in $SKILLS_DIR"
+fi
+
+exit 0

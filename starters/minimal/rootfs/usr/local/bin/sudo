@@ -1,0 +1,32 @@
+#!/bin/sh
+# `sudo` is a refusal, not a program.
+#
+# Agents do not run in a terminal, so a password prompt would hang forever. This
+# shim never reads stdin and never waits: it explains the rule on stderr, records
+# the attempt, and exits non-zero. The human reads the log, and if the request is
+# reasonable, adds the package to the Dockerfile and rebuilds.
+#
+# It is placed in /usr/local/bin, which comes before /usr/bin on PATH, so it wins
+# over any sudo binary that a package might drag in.
+
+cat >&2 <<'EOF'
+sudo is disabled in this container.
+This is a development image. Its system packages are defined in the
+Dockerfile and are changed only by the human owner.
+Do NOT try to work around this (su, apt, dpkg, curl | sh as root, etc.).
+Instead, tell the user:
+  1. What you wanted to run (exact command)
+  2. Why it is needed
+  3. Whether a user-space alternative exists
+The user will add it to the Dockerfile if appropriate.
+Prefer user-space installs first (npm i -g, uv tool install, a project venv).
+A new runtime or system package is a Dockerfile change.
+EOF
+
+# Record the attempt where the human will find it: timestamp, directory, command.
+log="${HOME:-/home/dev}/.local/state/sudo-requests.log"
+if mkdir -p "$(dirname "$log")" 2>/dev/null; then
+  printf '%s\t%s\t%s\n' "$(date -Iseconds)" "$(pwd)" "$*" >>"$log" 2>/dev/null || true
+fi
+
+exit 1

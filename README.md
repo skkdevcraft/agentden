@@ -20,6 +20,7 @@ Different projects need different things: .NET for one, Node.js for another, one
 |---|---|
 | `prompt.md` | The prompt. A form (Part A), rules for the LLM (Part B) and the list of files to produce (Part C). |
 | `README.md` | This file. |
+| `starters/` | Ready-made results of the prompt, one folder per set of choices. [`starters/minimal`](starters/minimal/) is every default, built out in full. |
 
 ## What the prompt does
 
@@ -30,6 +31,8 @@ Different projects need different things: .NET for one, Node.js for another, one
 - **Part C: Files to produce.** The list of files the LLM must create, with what each must contain.
 
 When you give the prompt to an LLM, it reads your form, asks about anything important you left blank, and produces the files.
+
+If you would rather start from a worked example than from the form, copy a folder from `starters/`: the filled-in prompt sits next to the files it produced.
 
 ## Quick start
 

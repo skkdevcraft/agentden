@@ -1,0 +1,25 @@
+#!/bin/sh
+# Gate for Git's transport (installed as core.sshCommand, see the Dockerfile).
+#
+# Mode 1 means no remote Git access at all: no keys, no tokens, no agent
+# forwarding. Git would otherwise try SSH and fail with an authentication error
+# that an agent may try to "fix" by generating a key. This answers the attempt
+# with the rule instead.
+
+cat >&2 <<'EOF'
+Git remote access is disabled in this container.
+
+This container has no credentials: no SSH keys, no tokens, no credential
+helper, no forwarded SSH agent. Do not try to authenticate, generate a key, or
+change the remote URL.
+
+What to do instead:
+  1. Commit locally. Your commits appear in the host repository immediately.
+  2. Tell the user which branch you committed and that it needs pushing.
+  3. The user pushes and pulls from the host, outside the container.
+
+If a task truly needs to push, it is a Git access mode change in the prompt
+(A7) and a rebuild, not a workaround.
+EOF
+
+exit 1

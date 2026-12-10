@@ -1,0 +1,25 @@
+#!/bin/sh
+# apt is a refusal, not a program.
+#
+# Installing a system package at runtime would make the image drift away from its
+# Dockerfile, where the human can see and review it. Agents reach this through
+# `sudo apt ...` or directly; both are logged and refused.
+
+cat >&2 <<'EOF'
+apt is disabled in this container.
+System packages are defined in the Dockerfile and changed only by rebuilding.
+Do NOT try to work around this (apt-get, dpkg, su, curl | sh as root, etc.).
+Instead, tell the user:
+  1. What you wanted to install or run (exact command)
+  2. Why it is needed
+  3. Whether a user-space alternative exists
+Prefer user-space installs first (npm i -g, uv tool install, a project venv).
+A new system package is a Dockerfile change.
+EOF
+
+log="${HOME:-/home/dev}/.local/state/sudo-requests.log"
+if mkdir -p "$(dirname "$log")" 2>/dev/null; then
+  printf '%s\t%s\t%s\n' "$(date -Iseconds)" "$(pwd)" "apt $*" >>"$log" 2>/dev/null || true
+fi
+
+exit 1

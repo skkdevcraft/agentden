@@ -1,0 +1,94 @@
+# One long-lived container and nothing else. There is no app to run: you enter
+# the container with `docker compose exec` (see shell.sh) and start Herdr and the
+# agents yourself. The container keeps running while you are detached.
+#
+# Every value is substituted from .env. Nothing secret is written in this file.
+
+name: ${COMPOSE_PROJECT_NAME:?set COMPOSE_PROJECT_NAME in .env}
+
+services:
+  dev:
+    build:
+      context: .
+      args:
+        # Your ids, so bind-mounted files keep your ownership.
+        USER_UID: ${USER_UID:-1000}
+        USER_GID: ${USER_GID:-1000}
+        # One pinned version per tool the image installs. Changing a value here
+        # (or in .env) and rebuilding is how a tool gets upgraded.
+        NODE_VERSION: ${NODE_VERSION:-24.24.0}
+        MISE_VERSION: ${MISE_VERSION:-2026.12.6}
+        LAZYGIT_VERSION: ${LAZYGIT_VERSION:-0.67.0}
+        YAZI_VERSION: ${YAZI_VERSION:-26.9.1}
+        PI_VERSION: ${PI_VERSION:-1.9.0}
+        HERDR_VERSION: ${HERDR_VERSION:-0.9.5}
+        SKILLS_CLI_VERSION: ${SKILLS_CLI_VERSION:-1.10.1}
+        MATTPOCOCK_SKILLS_REF: ${MATTPOCOCK_SKILLS_REF:-de544d8daf3a6da0c6e55fee8b0c136bef0b1b8e}
+
+    # The project name prefixes image, container and volume names, so two
+    # projects never share a volume or a container.
+    image: ${COMPOSE_PROJECT_NAME:?set COMPOSE_PROJECT_NAME in .env}-dev:latest
+    container_name: ${COMPOSE_PROJECT_NAME:?set COMPOSE_PROJECT_NAME in .env}-dev
+    hostname: dev
+    working_dir: /workspace
+
+    # Only what is listed here reaches the container. Compose reads the whole
+    # .env for substitution, but the container sees this list and nothing else.
+    environment:
+      TZ: ${TZ:-Etc/UTC}
+      COLORTERM: truecolor
+      # Commits made by agents carry your identity. Unsigned: re-sign on the
+      # host if your repository requires it.
+      GIT_AUTHOR_NAME: ${GIT_USER_NAME:?set GIT_USER_NAME in .env}
+      GIT_AUTHOR_EMAIL: ${GIT_USER_EMAIL:?set GIT_USER_EMAIL in .env}
+      GIT_COMMITTER_NAME: ${GIT_USER_NAME:?set GIT_USER_NAME in .env}
+      GIT_COMMITTER_EMAIL: ${GIT_USER_EMAIL:?set GIT_USER_EMAIL in .env}
+
+    # A6: services running on the host (a database, a dev server) are reachable
+    # as host.docker.internal. Host gateway is what makes that resolve on Linux;
+    # Docker Desktop already provides it.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+    volumes:
+      # Required, with no default, so a missing WORKSPACE_DIR fails loudly
+      # instead of silently mounting an empty folder.
+      - ${WORKSPACE_DIR:?set WORKSPACE_DIR in .env}:/workspace
+      # Agents' logins and settings, Herdr's sessions and the package caches.
+      # One volume per tool, never one over the whole home directory, which
+      # would hide everything the image installed.
+      - pi:/home/dev/.pi
+      - herdr-config:/home/dev/.config/herdr
+      - herdr-state:/home/dev/.local/state/herdr
+      - cache:/home/dev/.cache
+      - npm:/home/dev/.npm
+      # holds sudo-requests.log and the skills stamp
+      - state:/home/dev/.local/state
+
+    # B4 hardening. No extra capabilities, no way to gain them, a bounded number
+    # of processes. Never privileged, never the Docker socket, never host
+    # networking.
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 4096
+
+    # A6 options that are not ticked.
+    # restart: unless-stopped        # tick A6 to have the container return after a reboot
+    # mem_limit: 8g                  # tick A6 to bound memory
+    # cpus: 4                        # tick A6 to bound CPU
+
+    # A5: no ports are ticked, so nothing is published. For each web app you
+    # want to open from the host, add one line and make the app listen on
+    # 0.0.0.0, not localhost. Host side is bound to 127.0.0.1 only.
+    # ports:
+    #   - "127.0.0.1:3000:3000"
+
+volumes:
+  pi:
+  herdr-config:
+  herdr-state:
+  cache:
+  npm:
+  state:
