@@ -1,295 +1,163 @@
 # agentden
 
-**An isolated, shell-first dev environment in a Docker image — preloaded with pi, herdr, skills, ranger, git, and more.**
+**An isolated, shell-first dev environment in a Docker image — preloaded with agent, herdr, skills, git, and more.**
 
 `agentden` builds a disposable, sandboxed development container. `docker run` in, drop into a shell, and use `herdr` in the terminal without touching your host machine. Everything you need is already installed.
 
----
+## How it works
 
-## Why
+Use prompt (`prompt.md`) that you fill in for your project and give to an LLM. The LLM writes a Dockerfile, a Compose file and the supporting files for exactly the agents, runtimes, skills and tools you chose, and nothing else.
 
-Agent and terminal tooling is powerful but invasive: it wants shell access, writes config to your home directory, and installs packages globally. `agentden` gives you a clean, reproducible environment you can throw away and rebuild at will — no host pollution, no "works on my machine."
+The result is a container where you can start [Herdr](https://herdr.dev) (a terminal multiplexer for coding agents), run one or several coding agents (Pi, Claude Code, Codex, Gemini CLI and others) side by side, and review or edit files yourself with mouse-friendly tools. The agents work inside the container. Your host stays out of reach.
 
-- **Isolated** — everything lives inside the container.
-- **Shell-first** — no IDE required; enter a shell and work.
-- **Preloaded** — pi, herdr, skills, ranger, git, and friends are already there.
-- **Non-root** — runs as the unprivileged `node` user (with `sudo` available when needed).
-- **Disposable** — delete the container and start fresh anytime.
+## Why a prompt and not an image
 
----
+Different projects need different things: .NET for one, Node.js for another, one agent or three. A single image that has everything is big and gives agents more to touch than they need. A prompt lets you generate a small, specific image per project, and the generated files are plain, commented Dockerfile and Compose files that you can read and edit.
 
-## What's inside
+## What is in this folder
 
-| Tool | What it's for | Link |
-|------|---------------|------|
-| **pi** | Agent CLI with a skills system | https://pi.dev |
-| **herdr** | Terminal agent multiplexer — the workflow this image is built around | https://herdr.dev |
-| **skills** | Skill manager for pi (Matt Pocock's skill collection preinstalled) | https://github.com/mattpocock/skills |
-| **herdr skill** | Agent skill that lets pi drive herdr | https://github.com/herdrdev/herdr |
-| **ranger** | Terminal file manager (Vim-style keys, mouse-friendly) | https://ranger.github.io |
-| **git** | Version control | https://git-scm.com |
-| **micro** | Modern, mouse-friendly terminal editor (default `$EDITOR`) | https://micro-editor.github.io |
-| **starship** | Fast, informative shell prompt (folder + git branch/status) | https://starship.rs |
-| **ripgrep / fd / jq** | Everyday CLI utilities | — |
+| File | Purpose |
+|---|---|
+| `prompt.md` | The prompt. A form (Part A), rules for the LLM (Part B) and the list of files to produce (Part C). |
+| `README.md` | This file. |
 
-Base image: `node:22-bookworm-slim` (Debian 12 slim with Node.js 22 preinstalled)
+## What the prompt does
 
----
+`prompt.md` has three parts:
+
+- **Part A: Your choices.** A form made of checkboxes and blanks. You tick which agents, runtimes, tools, ports, keys and Git access mode you want. This is the only part you normally edit.
+- **Part B: Rules for the implementer.** The design decisions, written as instructions to the LLM. They cover the base image, package management, how agents are installed, the user and `sudo` behaviour, Git policy, volumes, terminal behaviour and how the files must be commented.
+- **Part C: Files to produce.** The list of files the LLM must create, with what each must contain.
+
+When you give the prompt to an LLM, it reads your form, asks about anything important you left blank, and produces the files.
 
 ## Quick start
 
-### Build
+1. **Copy `prompt.md`** for your project (for example next to the project, or into a scratch folder). Keep the original unchanged as your template.
+2. **Fill in Part A.** Tick the boxes (`[x]`) and fill in the blanks (`___`). Boxes that are already ticked are suggested defaults. At minimum you need:
+   - the project name and the path of the project folder on your host (A1),
+   - the Git name and email agents should use for commits (A1),
+   - the agents you want (A2),
+   - the runtimes your project needs (A3).
+3. **Give the whole file to an LLM** that can write files, or that can print them for you to save. Paste the contents, or attach the file, with a short message such as: `Follow the instructions in this document.` The prompt already tells the LLM how to behave, so no extra instructions are needed.
+4. **Answer its questions.** If something important is blank or contradictory, it should ask before writing. It should also tell you what it verified in the official documentation (package names, install commands, config paths) and what it could not verify.
+5. **Review the generated files.** The Dockerfile and Compose file are commented so that every non-trivial package and setting explains why it is there. Remove what you do not want.
+6. **Start the container:**
+   ```
+   cp .env.example .env     # then edit .env: paths, Git identity, keys
+   docker compose build
+   docker compose up -d
+   ./shell.sh               # opens a shell inside as the dev user
+   herdr                    # inside the container: start Herdr, then your agents
+   ```
 
-With plain Docker:
+## What you get
 
-```bash
-git clone https://github.com/<you>/agentden.git
-cd agentden
-docker build -t agentden:latest .
+The LLM produces this layout (the exact contents depend on your choices):
+
+```
+agentden/
+  Dockerfile
+  .dockerignore
+  compose.yaml
+  .env.example
+  .gitignore
+  README.md
+  entrypoint.sh
+  shell.sh
+  admin-shell.sh
+  rootfs/usr/local/bin/    sudo shim, apt and dpkg wrappers, Git guard scripts, install-skills
 ```
 
-Or with Docker Compose (builds the same image from `docker-compose.yml`):
+The container has:
 
-```bash
-docker compose build
+- Ubuntu 24.04 as the base, with only the runtimes you ticked.
+- Your chosen agents, each at a pinned version with its self-updater turned off, and Herdr to run them side by side.
+- Tools for you: `micro`, `yazi`, `lazygit`, `ripgrep`, `fzf` and the others you ticked. (`ranger` and `mc` are available as alternative file explorers in A4.)
+- Agent skills, installed for every ticked agent that supports them: Matt Pocock's skills and the Herdr skill by default, plus any you add.
+- A non-root `dev` user whose UID and GID match yours, so files in your project keep your ownership.
+- Named volumes, so each agent's login and settings, Herdr's sessions and the package caches survive rebuilds.
+
+## Daily use
+
+- **Start and enter:** `docker compose up -d`, then `./shell.sh`, then `herdr`. Start each agent in its own pane.
+- **Detach:** press `ctrl+b`, then `q`. The agents keep running. Run `./shell.sh` and `herdr` again to re-attach.
+- **Root access for maintenance:** `./admin-shell.sh`. This only works from the host, through Docker.
+- **Stop:** `docker compose down`. Volumes survive. `docker compose down -v` deletes them, including agent logins and Herdr sessions.
+
+## How `sudo` works in the container
+
+The `dev` user has no `sudo`. If an agent tries to use it, it gets a message explaining that this is a development image, that it must not try to work around the restriction, and that it should tell you what it wanted to run, why, and whether a user-space alternative exists. The attempt is also logged:
+
+```
+docker compose exec dev cat ~/.local/state/sudo-requests.log
 ```
 
-### Run
+Review that log from time to time. When a request is reasonable, add the package to the Dockerfile and rebuild. That keeps the image defined in one place and stops it drifting.
 
-**Plain Docker:**
+## Skills
 
-```bash
-docker run --rm -it \
-  -v "$PWD:/workspace" \
-  -w /workspace \
-  agentden:latest
-```
+Skills are folders of instructions (each with a `SKILL.md`) that agents load when they are relevant. In A8 you choose which sets to install:
 
-**Docker Compose** (equivalent, uses the settings in `docker-compose.yml`):
+- **Matt Pocock's skills** (`mattpocock/skills`), ticked by default. Engineering workflow skills such as `grill-me`, `to-prd`, `to-issues`, `triage`, `tdd` and `diagnose`. After the first start, run `/setup-matt-pocock-skills` once inside the agent, in each repository where you want to use them.
+- **The Herdr skill**, ticked by default. It teaches an agent running inside Herdr how to inspect and drive the other panes and wait for other agents. It is generated from the installed Herdr binary (`herdr --skill`), so it always matches the Herdr version in the image.
+- **Other skills**, if you add a GitHub `owner/repo` in A8.
 
-```bash
-docker compose run --rm agentden
-```
+They are installed with the `skills` CLI into each ticked agent's own skills folder. Because each agent's folder lives on a volume, the container checks at every start and reinstalls the skills if the pinned versions changed. If that check fails (for example, no network), it prints a warning and starts anyway.
 
-Either way you'll land in a shell inside the container as the `node` user, with all tools on `PATH`. From there:
+Skills are instructions your agents will follow, so treat them like code you run. They are pinned to a version where the tooling allows it. Skim what was installed, especially skills from sources other than the two defaults.
 
-```bash
-herdr        # start herdr in the terminal
-pi           # start pi; mattpocock/skills are already available
-git status   # git works out of the box
-micro file   # mouse-friendly editor
-starship     # prompt already shows folder + git branch/status
-```
+## Git access
 
-### With a persistent home (optional)
+You choose one of three modes in A7. In every mode agents can read the repository and make commits.
 
-`docker-compose.yml` already declares an `agentden-home` volume mounted at
-`/home/node`, so with Compose persistence is on by default. To do the same
-with plain Docker:
+| Mode | What agents can do | Credentials in the container |
+|---|---|---|
+| 1. Local only (default) | Commit. Cannot push, pull or fetch. You do that from the host. | None |
+| 2. GitHub CLI | Push, pull and fetch over HTTPS | A fine-grained token, or a `gh` login kept in a volume |
+| 3. SSH key | Push, pull and fetch over SSH | A dedicated key file, a generated key, or a forwarded SSH agent |
 
-```bash
-docker run --rm -it \
-  -v "$PWD:/workspace" \
-  -v agentden-home:/home/node \
-  -w /workspace \
-  agentden:latest
-```
+For modes 2 and 3 you can also tick **read-only access**. That is enforced by the credential itself (a deploy key without write access, or a read-only token), not by a script. Prefer a credential limited to one repository, and turn on branch protection on the server.
 
-To start clean with Compose, remove the volume:
+## What the isolation does and does not protect
 
-```bash
-docker compose down -v
-```
+**It protects:**
 
----
+- Your host. Agents run inside the container as a non-root user, with no `sudo`, no Docker socket, no extra capabilities and `no-new-privileges`.
+- Your other files. Only the project folder is mounted.
+- Your Git remote, in the default mode. There are no credentials to use.
+- The image. Agents cannot install system packages, and they are told to ask you instead.
 
-## Usage patterns
+**It does not protect:**
 
-**Mount your project and work in it**
-```bash
-# Docker
-docker run --rm -it -v "$PWD:/workspace" -w /workspace agentden:latest
+- The project folder itself. Agents can edit and delete anything in it. Commit often so you can undo.
+- The network. The container has normal outbound internet access, which agents need for their LLM API. A prompt-injected agent could send data it can see to the internet. Anything inside the container is visible to the agent, including the API keys you pass in. Use keys with spending limits, and do not mount secrets that agents do not need.
+- Anything a credential allows, in Git modes 2 and 3.
 
-# Compose
-docker compose run --rm agentden
-```
+## Changing the setup later
 
-**Throwaway scratch environment**
-```bash
-# Docker (no volume mounts)
-docker run --rm -it agentden:latest
+- **Add or remove a tool or runtime:** edit the Dockerfile (the groups are tagged `[OPTIONAL: ...]`) and run `docker compose build`.
+- **Start a new project:** copy the template `prompt.md` again, fill in a new Part A, and generate a new set of files. Use a different `COMPOSE_PROJECT_NAME`, so containers and volumes stay separate.
+- **Change your choices:** update Part A, run the prompt again, and compare the new files with the old ones.
 
-# Compose (still uses the project mount + home volume from the compose file)
-docker compose run --rm agentden
-```
+## Things to check yourself
 
-**Run a single command**
-```bash
-# Docker
-docker run --rm -v "$PWD:/workspace" -w /workspace agentden:latest git log --oneline -5
+- **Package names and install commands** for the agents are written from memory in the prompt. The LLM is told to verify them in the official documentation. Skim its report.
+- **Paths of config and login folders** for each agent and for Herdr must be verified the same way. If a login does not survive a rebuild, the volume probably points at the wrong folder.
+- **Skills installation**: the exact flags of the `skills` CLI, which agents it supports (Pi, for example, may need its skill folders copied by hand), and whether pinning to a commit is supported are verified by the LLM too.
+- **Browser-based logins** may need a callback port. If a login fails, use an API key, or follow the agent's own instructions for headless login.
 
-# Compose
-docker compose run --rm agentden git log --oneline -5
-```
+## Host notes
 
-**Get a root shell for debugging**
-```bash
-# Docker
-docker run --rm -it --user root agentden:latest
+- **macOS:** Docker Desktop or OrbStack.
+- **Windows:** Docker Desktop with the WSL2 backend. Keep the project inside the WSL filesystem, because bind mounts from the Windows drive are slow. Run `shell.sh` from a WSL shell.
+- **Linux:** native Docker. Set `USER_UID` and `USER_GID` in `.env` to your own values (`id -u` and `id -g`).
 
-# Compose
-docker compose run --rm --user root agentden
-```
-
-**Pass through git identity**
-```bash
-# Docker
-docker run --rm -it \
-  -v "$PWD:/workspace" \
-  -e GIT_AUTHOR_NAME="Your Name" \
-  -e GIT_AUTHOR_EMAIL="you@example.com" \
-  -w /workspace \
-  agentden:latest
-
-# Compose — set the env vars in docker-compose.yml (they're stubbed there),
-# or override per-invocation:
-docker compose run --rm \
-  -e GIT_AUTHOR_NAME="Your Name" \
-  -e GIT_AUTHOR_EMAIL="you@example.com" \
-  agentden
-```
-
-**Open a second shell into a running Compose container**
-```bash
-docker compose exec agentden bash
-```
-
-> **Note:** `herdr`'s agent skill only activates when the agent runs inside a herdr-managed pane (it checks `HERDR_ENV=1`). Outside herdr it's visible but inert — that's expected.
-
----
-
-## Docker Compose
-
-The repo ships a `docker-compose.yml` that mirrors the recommended `docker run`
-flags: non-root `node` user, `/workspace` mount, TTY, and a persistent
-`/home/node` volume.
-
-| Compose command | What it does |
-|-----------------|--------------|
-| `docker compose build` | Build the image from the local `Dockerfile` |
-| `docker compose run --rm agentden` | Interactive shell (ephemeral container) |
-| `docker compose run --rm agentden <cmd>` | One-off command |
-| `docker compose up -d agentden` | Start a long-lived container in the background |
-| `docker compose exec agentden bash` | Shell into the running container |
-| `docker compose down` | Stop and remove the container (keeps the volume) |
-| `docker compose down -v` | Also remove the `agentden-home` volume (fresh start) |
-
-If you don't want persistence, delete the `agentden-home` volume line from the
-service and the top-level `volumes:` block in `docker-compose.yml`.
-
----
-
-## Customization
-
-- **Add tools** — extend the `Dockerfile`; keep additions near the relevant tool section.
-- **Use a different user** — the image runs as the existing `node` user (UID/GID 1000). To use your own UID, replace the `USER node` block with a `useradd` block and build with `--build-arg USER_ID=$(id -u) --build-arg GROUP_ID=$(id -g)`.
-- **Persist config** — the Compose file already mounts a named volume over `/home/node`; with plain Docker, add `-v agentden-home:/home/node`.
-- **Prompt style** — drop a `starship.toml` into `~/.config/` inside the container (or mount it) to tweak colors, symbols, and modules.
-- **Pin versions** — set build args in the `Dockerfile` if the installers expose them.
-
-Build with custom args:
-
-```bash
-# Docker
-docker build -t agentden:latest --build-arg SOME_VERSION=x.y.z .
-
-# Compose (pass build args from the CLI)
-docker compose build --build-arg SOME_VERSION=x.y.z
-```
-
----
-
-## Requirements
-
-- Docker (Engine 20.10+ recommended)
-- Docker Compose v2 (bundled with Docker Desktop; `docker compose` — note the space)
-- A terminal that supports interactive sessions (`-it`)
-
----
+Run the container from your normal terminal (Ghostty, foot, iTerm2, Windows Terminal and so on). No terminal emulator is installed in the container. `shell.sh` falls back to `TERM=xterm-256color` if the container does not know your terminal's name. Mouse support depends on your terminal. To select text natively, hold `Shift` (or `Option` in some macOS terminals). Herdr also has its own copy mode.
 
 ## Troubleshooting
 
-**`pi: command not found` / `herdr: command not found`**
-The user-level bin directories must be on `PATH`. The image sets
-`/home/node/.local/bin:/home/node/.pi/agent/bin` via both `ENV` and
-`/etc/profile.d/agentden.sh`, so this should not happen — but if you mount
-over `/home/node` and shadow the installed binaries, it will. Check with:
-
-```bash
-which pi herdr
-echo $PATH
-```
-
-**A skill doesn't appear in pi**
-Skills are loaded at pi startup. Restart pi. If it still doesn't appear:
-
-```bash
-find /home/node -name "SKILL.md" -path "*<skillname>*"
-```
-
-If the file is missing, reinstall with an explicit pi target:
-
-```bash
-npx skills add herdrdev/herdr --skill herdr -a pi
-```
-
-As a fallback, copy the skill straight into pi's skill directory:
-
-```bash
-mkdir -p /home/node/.pi/agent/skills/herdr
-curl -fsSL https://raw.githubusercontent.com/herdrdev/herdr/master/skills/herdr/SKILL.md \
-  -o /home/node/.pi/agent/skills/herdr/SKILL.md
-```
-
-**Prompt icons render as boxes**
-Install a Nerd Font on the host terminal, or disable icons in `starship.toml`.
-
-**Permission errors writing into `/workspace`**
-On Linux, bind-mounted host files keep their host UID/GID, which may not
-match `node` (1000). Either rebuild with matching UID/GID (see Customization)
-or use `sudo` inside the container.
-
-**`docker compose` command not found**
-You're on the legacy Compose v1 (`docker-compose` with a hyphen). Install
-Docker Compose v2 (bundled with Docker Desktop) or use `docker-compose` with
-the hyphen — the commands above work with either, just adjust the binary name.
-
----
-
-## Project layout
-
-```
-.
-├── Dockerfile          # image definition
-├── docker-compose.yml  # Compose wrapper (build + run presets)
-├── .dockerignore
-├── LICENSE
-├── README.md
-└── ...
-```
-
----
-
-## Contributing
-
-Issues and PRs welcome. Please keep the image lean and the tool list intentional — `agentden` is meant to be a focused, shell-first environment, not a kitchen sink.
-
-1. Fork and branch.
-2. Make your change; verify with a clean `docker build` (or `docker compose build`) and `docker run` / `docker compose run`.
-3. Open a PR describing what changed and why.
-
----
-
-## License
-
-MIT — see `LICENSE`.
+- **`Permission denied` in the project folder or on a volume:** check `USER_UID` and `USER_GID` in `.env`. For volumes, the Dockerfile must create each mount point as the `dev` user. Volumes created by an earlier broken build stay root-owned, so remove them with `docker compose down -v` and start again.
+- **Mouse or colours do not work:** check that your host terminal supports mouse reporting and truecolor, and that `TERM` and `COLORTERM` are passed through by `shell.sh`.
+- **A dev server is not reachable from the host:** the app must listen on `0.0.0.0`, not `localhost`, and its port must be ticked in A5 so that it is published.
+- **Agent keeps asking for `sudo`:** read the log (see above), add the package to the Dockerfile and rebuild.
