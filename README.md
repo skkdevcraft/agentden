@@ -25,8 +25,8 @@ Different projects need different things: .NET for one, Node.js for another, one
 
 `prompt.md` has three parts:
 
-- **Part A: Your choices.** A form made of checkboxes and blanks. You tick which agents, runtimes, tools, ports, keys and Git access mode you want. This is the only part you normally edit.
-- **Part B: Rules for the implementer.** The design decisions, written as instructions to the LLM. They cover the base image, package management, how agents are installed, the user and `sudo` behaviour, Git policy, volumes, terminal behaviour and how the files must be commented.
+- **Part A: Your choices.** A form made of checkboxes and blanks. You tick which agents, runtimes, tools, ports, keys, dev services, skills and Git access mode you want. This is the only part you normally edit.
+- **Part B: Rules for the implementer.** The design decisions, written as instructions to the LLM. They cover the base image, package management, how agents are installed, the user and `sudo` behaviour, Git policy, volumes and dev services, terminal behaviour and how the files must be commented.
 - **Part C: Files to produce.** The list of files the LLM must create, with what each must contain.
 
 When you give the prompt to an LLM, it reads your form, asks about anything important you left blank, and produces the files.
@@ -77,13 +77,25 @@ The container has:
 - Agent skills, installed for every ticked agent that supports them: Matt Pocock's skills and the Herdr skill by default, plus any you add.
 - A non-root `dev` user whose UID and GID match yours, so files in your project keep your ownership.
 - Named volumes, so each agent's login and settings, Herdr's sessions and the package caches survive rebuilds.
+- Optional dev services (A6.1): PostgreSQL, SQL Server, Redis and Mailpit run as separate Compose services beside `dev`, not in the image, and agents reach them by service name.
+- Extras from A6: access to services on the host through `host.docker.internal`, a restart policy, memory and CPU limits, and a volume so an agent can install runtime versions in user space.
 
 ## Daily use
 
-- **Start and enter:** `docker compose up -d`, then `./shell.sh`, then `herdr`. Start each agent in its own pane.
+- **Start and enter:** `docker compose up -d` (this also starts any dev services), then `./shell.sh`, then `herdr`. Start each agent in its own pane.
 - **Detach:** press `ctrl+b`, then `q`. The agents keep running. Run `./shell.sh` and `herdr` again to re-attach.
 - **Root access for maintenance:** `./admin-shell.sh`. This only works from the host, through Docker.
-- **Stop:** `docker compose down`. Volumes survive. `docker compose down -v` deletes them, including agent logins and Herdr sessions.
+- **Stop:** `docker compose down`. Volumes survive. `docker compose down -v` deletes them, including agent logins, Herdr sessions and dev-service data.
+
+## Dev services beside the container (A6.1)
+
+If you tick PostgreSQL, SQL Server, Redis or Mailpit in A6.1, the LLM adds one Compose service for each next to `dev`, in the same project and on the same network. Each uses the project's official image, pinned, with its data in its own named volume and its credentials passed from `.env` by name.
+
+Nothing is installed in the `dev` image for them, and no Docker daemon runs inside the container. Agents reach each service by its Compose service name instead of `localhost`, for example `db:5432`, `mssql:1433`, `redis:6379` and `mailpit:1025`. Mailpit's web UI is published to `127.0.0.1`, like any port ticked in A5.
+
+- **Ports:** sidecars need no entry in A5. Only a web UI you want to open from the host gets a published `127.0.0.1` port.
+- **Data:** lives in the sidecar's own volume and is never mounted into `dev`. `docker compose down` keeps it; `docker compose down -v` deletes it.
+- **Credentials:** names come from `.env` and never from the image. Change the placeholder passwords before the first start.
 
 ## How `sudo` works in the container
 
@@ -137,6 +149,7 @@ For modes 2 and 3 you can also tick **read-only access**. That is enforced by th
 ## Changing the setup later
 
 - **Add or remove a tool or runtime:** edit the Dockerfile (the groups are tagged `[OPTIONAL: ...]`) and run `docker compose build`.
+- **Add or remove a dev service:** tick it in A6.1 and run the prompt again, or copy the service and volume blocks from a generated `compose.yaml` into this one.
 - **Start a new project:** copy the template `prompt.md` again, fill in a new Part A, and generate a new set of files. Use a different `COMPOSE_PROJECT_NAME`, so containers and volumes stay separate.
 - **Change your choices:** update Part A, run the prompt again, and compare the new files with the old ones.
 
@@ -145,6 +158,7 @@ For modes 2 and 3 you can also tick **read-only access**. That is enforced by th
 - **Package names and install commands** for the agents are written from memory in the prompt. The LLM is told to verify them in the official documentation. Skim its report.
 - **Paths of config and login folders** for each agent and for Herdr must be verified the same way. If a login does not survive a rebuild, the volume probably points at the wrong folder.
 - **Skills installation**: the exact flags of the `skills` CLI, which agents it supports (Pi, for example, may need its skill folders copied by hand), and whether pinning to a commit is supported are verified by the LLM too.
+- **Dev services:** image versions, healthchecks and credentials are picked by the LLM from each project's documentation. Check the pinned image, that the healthcheck reflects a working service, and that every password in `.env` has been changed.
 - **Browser-based logins** may need a callback port. If a login fails, use an API key, or follow the agent's own instructions for headless login.
 
 ## Host notes
@@ -160,4 +174,5 @@ Run the container from your normal terminal (Ghostty, foot, iTerm2, Windows Term
 - **`Permission denied` in the project folder or on a volume:** check `USER_UID` and `USER_GID` in `.env`. For volumes, the Dockerfile must create each mount point as the `dev` user. Volumes created by an earlier broken build stay root-owned, so remove them with `docker compose down -v` and start again.
 - **Mouse or colours do not work:** check that your host terminal supports mouse reporting and truecolor, and that `TERM` and `COLORTERM` are passed through by `shell.sh`.
 - **A dev server is not reachable from the host:** the app must listen on `0.0.0.0`, not `localhost`, and its port must be ticked in A5 so that it is published.
+- **An agent cannot reach a dev service:** use the Compose service name and the container port (`db:5432`), not `localhost` and not a host-published port. Check `docker compose ps` for the service's health.
 - **Agent keeps asking for `sudo`:** read the log (see above), add the package to the Dockerfile and rebuild.
