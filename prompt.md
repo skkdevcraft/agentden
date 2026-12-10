@@ -133,7 +133,6 @@ If none is ticked, each agent uses its own login flow, and the login is kept in 
 
 ### A6. Other options
 
-- [x] Build for both `amd64` and `arm64`
 - [x] Reach services running on the host (`host.docker.internal`)
 - [ ] Allow user-space installs at runtime: keep `~/.local/share/mise` on a volume so an agent can add a runtime version without `sudo`
 - [ ] Restart policy `unless-stopped`, so the container and Herdr sessions return after a reboot
@@ -182,7 +181,6 @@ These rules are binding. They are the decisions made for this image.
 - Do **not** use a language-specific base (`mcr.microsoft.com/dotnet/sdk`, `node:22`, and so on). The image gets only the runtimes ticked in A2 and A3.
 - `ubuntu:24.04` ships a default user `ubuntu` (UID 1000). Remove or rename it before creating the dev user, or the UID collides.
 - Set a UTF-8 locale (`LANG=C.UTF-8` or generated `en_US.UTF-8`), `TZ`, `TERM=xterm-256color` and `COLORTERM=truecolor`. Without UTF-8, TUIs draw broken borders.
-- Honour the architecture choice in A6. Use `TARGETARCH` wherever a binary is downloaded.
 
 ### B2. Package management
 
@@ -199,14 +197,14 @@ Three layers, one job each:
 - Python comes from `apt` (`python3`, `python3-venv`, `python3-pip`, `pipx`). Ubuntu enforces PEP 668: use venvs or `uv`, never `--break-system-packages`.
 - .NET through `mise` or Microsoft's `dotnet-install` script, with `libicu-dev`. Set `DOTNET_CLI_TELEMETRY_OPTOUT=1` and `DOTNET_NOLOGO=1` only when .NET is ticked.
 - A runtime that is not selected must not be present in the image, and its environment variables must not be set.
-- Every downloaded binary: version pinned through an `ARG`, correct architecture, checksum verified where one is published. No unpinned `curl | sh` in the Dockerfile.
+- Every downloaded binary: version pinned through an `ARG`, checksum verified where one is published. No unpinned `curl | sh` in the Dockerfile.
 
 ### B3. Coding agents and Herdr
 
 - Install each ticked agent as the `dev` user, never as root and never with `sudo npm`. For npm agents use a global prefix inside the home directory (`~/.npm-global`, on `PATH`) or the `mise`-managed Node. For Aider use `pipx` or `uv tool install`.
 - Pin each agent's version with its own build arg (`PI_VERSION`, `CLAUDE_CODE_VERSION`, `CODEX_VERSION`, and so on). **Disable self-updating** wherever the agent has such a setting, because a rebuild is how versions change. Look up the right setting in each agent's documentation.
 - **Verify** each package name and install command in the agent's official documentation before writing it, and report what you found.
-- **Herdr** (single Rust binary, agent multiplexer, mouse-native, keeps sessions alive after you detach): install a pinned release binary for the right architecture from the project's GitHub releases, checksum verified, in `/usr/local/bin`. Alternative: `mise use -g herdr`. Disable or ignore Herdr's own update command. Its default prefix key is `ctrl+b`, so do not also install `tmux`.
+- **Herdr** (single Rust binary, agent multiplexer, mouse-native, keeps sessions alive after you detach): install a pinned release binary from the project's GitHub releases, checksum verified, in `/usr/local/bin`. Alternative: `mise use -g herdr`. Disable or ignore Herdr's own update command. Its default prefix key is `ctrl+b`, so do not also install `tmux`.
 - Run `herdr integration install <agent>` as `dev` for every ticked agent that Herdr supports, so Herdr can show its state. Check Herdr's documentation for the list of supported agents. Do this in the Dockerfile as `dev`, or on first start if it needs a writable home volume.
 - Never bake API keys or tokens into the image.
 
