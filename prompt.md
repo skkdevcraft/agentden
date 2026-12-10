@@ -1,8 +1,6 @@
 # agentden: container specification prompt
 
-You are the implementer. Read this whole document before writing anything.
-
-Your job is to create an isolated development container for coding agents, as a set of files (listed in Part C), following the rules in Part B and the choices in Part A.
+You are the implementer. Your job is to create an isolated development container for coding agents, as a set of files (listed in Part C), following the rules in Part B and the choices in Part A.
 
 How to read this document:
 
@@ -11,7 +9,7 @@ How to read this document:
 - **Part B** contains binding rules. Do not change them on your own.
 - **Part C** lists the files to produce and what each must contain.
 - Install nothing that is not ticked in Part A or required by something that is ticked.
-- Where Part B says to **verify** something (package names, install commands, config paths, supported agents), check the official documentation, then tell the human what you found and what you used.
+- **Verify** every fact you are not certain of — package names, install commands, config paths, supported agents, default keybindings — in the project's official documentation, and ship what the documentation says over what this document guesses. Where a rule names a source for a fact (for example `herdr --skill`, or GitHub's published host keys), use that source.
 - When you are done, give a short summary: the files created, what you verified, and anything you could not verify.
 
 ---
@@ -201,12 +199,10 @@ Three layers, one job each:
 
 ### B3. Coding agents and Herdr
 
-- Install each ticked agent as the `dev` user, never as root and never with `sudo npm`. For npm agents use a global prefix inside the home directory (`~/.npm-global`, on `PATH`) or the `mise`-managed Node. For Aider use `pipx` or `uv tool install`.
+- Install each ticked agent as the `dev` user (B4). For npm agents use a global prefix inside the home directory (`~/.npm-global`, on `PATH`) or the `mise`-managed Node. For Aider use `pipx` or `uv tool install`.
 - Pin each agent's version with its own build arg (`PI_VERSION`, `CLAUDE_CODE_VERSION`, `CODEX_VERSION`, and so on). **Disable self-updating** wherever the agent has such a setting, because a rebuild is how versions change. Look up the right setting in each agent's documentation.
-- **Verify** each package name and install command in the agent's official documentation before writing it, and report what you found.
 - **Herdr** (single Rust binary, agent multiplexer, mouse-native, keeps sessions alive after you detach): install a pinned release binary from the project's GitHub releases, checksum verified, in `/usr/local/bin`. Alternative: `mise use -g herdr`. Disable or ignore Herdr's own update command. Its default prefix key is `ctrl+b`, so do not also install `tmux`.
 - Run `herdr integration install <agent>` as `dev` for every ticked agent that Herdr supports, so Herdr can show its state. Check Herdr's documentation for the list of supported agents. Do this in the Dockerfile as `dev`, or on first start if it needs a writable home volume.
-- Never bake API keys or tokens into the image.
 
 ### B4. Users, sudo and privileges
 
@@ -263,7 +259,7 @@ Behaviour depends on the mode ticked in A7. In every mode:
 **Mode 3: SSH key.** No push guard.
 
 - Install `openssh-client`. Create `~/.ssh` owned by `dev`, mode 700.
-- Fill `known_hosts` at build time with the Git host's published host keys (for GitHub, from GitHub's documentation or its `meta` API), and set `StrictHostKeyChecking yes`. Verify the source and report it.
+- Fill `known_hosts` at build time with the Git host's published host keys (for GitHub, from GitHub's documentation or its `meta` API), and set `StrictHostKeyChecking yes`. The keys come from the Git host's own published source, never from memory.
 - Key file variant: bind-mount the host file read-only and point `IdentityFile` at it with `IdentitiesOnly yes`. SSH insists on mode 600 and correct ownership. If that fails on macOS or Windows, the entrypoint copies the key into `~/.ssh` with `chmod 600` on first start.
 - Generated variant: mount an `ssh` volume at `~/.ssh`. The README explains how to run `ssh-keygen -t ed25519` and print the public key to add on the Git host.
 - Agent variant: mount the agent socket and set `SSH_AUTH_SOCK` to its path inside the container. The README gives the socket location per OS (on Linux the host's `SSH_AUTH_SOCK`; Docker Desktop on macOS provides its own socket path) and recommends a dedicated agent.
@@ -277,7 +273,7 @@ Behaviour depends on the mode ticked in A7. In every mode:
 - **Long-lived container, many shells.** The main process is a keep-alive (`tini -- sleep infinity`), not a shell. You enter with `docker compose exec`, run `herdr`, detach with `ctrl+b` then `q`, and re-attach later from another shell. The agents keep running while detached.
 - State that must survive a rebuild lives in named volumes. Never mount one volume over the whole home directory: it would hide what the image installed.
 - An empty named volume takes its ownership from the directory in the image. The Dockerfile must create every mount point as `dev` (`mkdir` and `chown`) before `USER dev`, or the volumes come up root-owned.
-- Volumes, one per ticked item. The implementer confirms each path in the tool's documentation:
+- Volumes, one per ticked item. The paths below are candidates, not facts: confirm each against the tool's documentation before using it.
 
 | Volume | Mounted at | Needed when |
 |---|---|---|
@@ -309,19 +305,16 @@ Behaviour depends on the mode ticked in A7. In every mode:
 
 ### B8. Build rules
 
-- BuildKit syntax (`# syntax=docker/dockerfile:1`). Use cache mounts for `apt` and npm where useful.
-- `apt-get install --no-install-recommends -y`, with `DEBIAN_FRONTEND=noninteractive` as a build-time `ARG` only. Clean `/var/lib/apt/lists` in the same layer.
+- Stock Dockerfile hygiene: BuildKit syntax, `--no-install-recommends`, `DEBIAN_FRONTEND=noninteractive` as a build-time `ARG` only, apt lists cleaned in the same layer, cache mounts for `apt` and npm, `LABEL` metadata. The Dockerfile must pass `hadolint` without ignored warnings, except where documented.
 - Order layers by change frequency: system packages, then user and `mise`, then tool binaries, then agents and Herdr. Group related tools into a few layers.
 - `WORKDIR /workspace`, `USER dev`, `ENTRYPOINT` through `tini` and a small `entrypoint.sh` that runs `install-skills` (only if A8 is ticked), then `exec`s the command, and `CMD` set to `sleep infinity`.
-- Add `LABEL` metadata. The Dockerfile must pass `hadolint` without ignored warnings, except where documented.
-- The `fdfind` and `batcat` binaries on Ubuntu are symlinked to `fd` and `bat`, with a comment.
 
 ### B9. Commenting rules (Dockerfile, compose file, .env.example)
 
 These files will be edited and trimmed for each project, so they must explain themselves.
 
 - **Every package, tool and non-obvious setting gets a short comment saying why it is there.** Write the reason, not the name: say that ripgrep is for fast recursive code search, do not just write that it installs ripgrep.
-- **Exempt:** trivial, universally known packages (`git`, `curl`, `wget`, `ca-certificates`, `unzip`, `tar`, `less`, `tzdata`, `locales`). Anything a reader might wonder about needs a comment, for example `libicu` (.NET needs ICU), `tini`, `micro`, `yazi`, `lazygit`, `delta`, `jq`, `yq`, `fzf`, `ncdu`, `pkg-config`.
+- **Exempt:** packages whose name already says what they are (`git`, `curl`, `less`, `tzdata`). If a reader might ask *why*, comment it: `libicu` (.NET needs ICU), `tini`, `micro`, `yazi`, `fzf`, `ncdu`, `pkg-config`.
 - **One package per line**, grouped by purpose under a group comment, so removing one is a one-line delete.
 - Mark every group that came from an optional box with a tag such as `# [OPTIONAL: A4 file explorer]`, so it is easy to find and remove.
 - Explain every workaround: symlinks, pinned versions, diverted binaries, `passwd -l`, the UID/GID args, each `ENV`, each security option.
@@ -344,7 +337,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 ### B10. Skills (only if ticked in A8)
 
-- Use the `skills` CLI as the `dev` user (`npx skills@latest add <owner/repo> --skill <name> -g -a <agent> -y`; **verify the current flags** in its documentation), so skills land in each ticked agent's own global skills directory. It supports agent names such as `claude-code`, `codex`, `opencode`, `gemini-cli`, `github-copilot` and `amp`. For a ticked agent it does not support (check Pi), copy the skill folders into that agent's documented skills directory. If an agent has no skills support (for example Aider), skip it and say so in your report.
+- Use the `skills` CLI as the `dev` user (`npx skills@latest add <owner/repo> --skill <name> -g -a <agent> -y`; **verify the current flags** in its documentation), so skills land in each ticked agent's own global skills directory. It supports agent names such as `claude-code`, `codex`, `opencode`, `gemini-cli`, `github-copilot` and `amp`. For a ticked agent it does not support (check Pi), copy the skill folders into that agent's documented skills directory. If an agent has no skills support (for example Aider), skip it and note that in the summary.
 - **Matt Pocock's skills:** source `mattpocock/skills`, all skills unless a subset is given in A8. Always include `setup-matt-pocock-skills`, even in a subset. The README tells the human to run `/setup-matt-pocock-skills` once per repository inside the agent.
 - **Herdr skill:** preferred source is the installed binary. `herdr --skill` prints the skill that matches the installed Herdr version and needs no network. Save it as `herdr/SKILL.md` in each agent's skills directory, and check that it has the frontmatter the agent needs. If it does not, use the alternative from Herdr's README: `npx skills add ogulcancelik/herdr --skill herdr -g` (the repository may now be published as `herdrdev/herdr`; verify which is current).
 - **Pinning:** pin each source to a commit or tag if the CLI supports it, through a build arg (for example `MATTPOCOCK_SKILLS_REF`). If it does not, record the install date in the Dockerfile header and the README.
@@ -381,7 +374,11 @@ The build context must contain only what the Dockerfile copies. Otherwise a `wor
 ```
 # Send nothing by default; whitelist what the Dockerfile COPYs.
 *
+# Real files copied with COPY --chmod, so the ignore file must let them through.
 !rootfs/
+!rootfs/**
+# The entrypoint lives at the context root, not under rootfs/.
+!entrypoint.sh
 ```
 
 ### C3. compose.yaml
@@ -400,36 +397,19 @@ The build context must contain only what the Dockerfile copies. Otherwise a `wor
 
 ### C4. .env.example
 
-```
-# Prefixes container and volume names. One value per project.
-COMPOSE_PROJECT_NAME=myproject
-# Absolute path of the project folder on the host.
-WORKSPACE_DIR=/home/you/src/myproject
-# Identity for commits made by agents.
-GIT_USER_NAME=Your Name (agent)
-GIT_USER_EMAIL=you@example.com
-# Match the host user so bind-mounted files keep your ownership (id -u, id -g).
-USER_UID=1000
-USER_GID=1000
-TZ=UTC
-# Pinned versions; one line per ticked runtime, agent and tool.
-# NODE_VERSION=22
-# PI_VERSION=
-# CLAUDE_CODE_VERSION=
-# CODEX_VERSION=
-# HERDR_VERSION=
-# MATTPOCOCK_SKILLS_REF=
-# Git remote access, only what A7 needs.
-# GH_TOKEN=
-# SSH_KEY_PATH=/home/you/.ssh/devcontainer_key
-# Provider keys, only those ticked in A5. Names must match compose.yaml.
-# ANTHROPIC_API_KEY=
-# OPENAI_API_KEY=
-```
+One line per variable the compose file substitutes, each with a short comment saying what it is for. Values are placeholders or empty: the real `.env` is never committed.
 
-### C5. Illustrative compose.yaml
+- `COMPOSE_PROJECT_NAME`: prefixes container and volume names.
+- `WORKSPACE_DIR`: absolute path of the project folder on the host.
+- `GIT_USER_NAME`, `GIT_USER_EMAIL`: identity for commits made by agents.
+- `USER_UID`, `USER_GID`: the host user's ids (`id -u`, `id -g`), so bind-mounted files keep the host's ownership.
+- `TZ`: time zone inside the container.
+- One pinned version per ticked runtime, agent and tool (for example `PI_VERSION`, `HERDR_VERSION`, `MATTPOCOCK_SKILLS_REF`), each matching a build arg in `compose.yaml`.
+- The A7 credentials that apply (`GH_TOKEN` or `SSH_KEY_PATH`) and the A5 provider keys, named exactly as in `compose.yaml`, with empty values.
 
-The shape to follow. Adapt it to the ticked items and add the comments required by B9.
+### C5. Shape of compose.yaml
+
+C3 is authoritative for every field, path and value. This only shows the arrangement, so nothing here can be copied as a fact.
 
 ```yaml
 services:
@@ -437,51 +417,34 @@ services:
     build:
       context: .
       args:
-        USER_UID: ${USER_UID:-1000}
-        USER_GID: ${USER_GID:-1000}
-    image: ${COMPOSE_PROJECT_NAME:-agentden}:dev
-    container_name: ${COMPOSE_PROJECT_NAME:-agentden}-dev
+        USER_UID: ...
+        USER_GID: ...
+        <one pinned version per ticked runtime, agent and tool>: ...
+    image: ...
+    container_name: ...
     hostname: dev
     working_dir: /workspace
-    restart: "no"
+    restart: <from A6>
     environment:
-      TZ: ${TZ:-UTC}
+      TZ: ...
       COLORTERM: truecolor
-      GIT_AUTHOR_NAME: ${GIT_USER_NAME:?set GIT_USER_NAME in .env}
-      GIT_AUTHOR_EMAIL: ${GIT_USER_EMAIL:?set GIT_USER_EMAIL in .env}
-      GIT_COMMITTER_NAME: ${GIT_USER_NAME}
-      GIT_COMMITTER_EMAIL: ${GIT_USER_EMAIL}
-      # - ANTHROPIC_API_KEY   # passed through by name only
-      # - GH_TOKEN            # Git Mode 2, token variant
-      # SSH_AUTH_SOCK: /ssh-agent   # Git Mode 3, agent variant
+      GIT_AUTHOR_NAME: ...
+      GIT_AUTHOR_EMAIL: ...
+      GIT_COMMITTER_NAME: ...
+      GIT_COMMITTER_EMAIL: ...
+      <A5 keys and A7 credentials, by name only>: ...
     volumes:
-      - ${WORKSPACE_DIR:?set WORKSPACE_DIR in .env}:/workspace
-      - pi:/home/dev/.pi
-      # - claude:/home/dev/.claude
-      # - codex:/home/dev/.codex
-      - herdr-config:/home/dev/.config/herdr   # verify the real path
-      - cache:/home/dev/.cache
-      - npm:/home/dev/.npm
-      - state:/home/dev/.local/state
-      # Git Mode 2, login variant:     - gh:/home/dev/.config/gh
-      # Git Mode 3, key file variant:  - ${SSH_KEY_PATH}:/home/dev/.ssh/id_dev:ro
-      # Git Mode 3, generated variant: - ssh:/home/dev/.ssh
-      # Git Mode 3, agent variant:     - ${SSH_AUTH_SOCK}:/ssh-agent
-    security_opt:
-      - no-new-privileges:true
-    cap_drop:
-      - ALL
-    pids_limit: 1024
-    # ports:
-    #   - "127.0.0.1:3000:3000"
+      - <WORKSPACE_DIR>:/workspace
+      - <one volume per B6 row that applies, at that tool's documented path>
+    security_opt: <from B4>
+    cap_drop: <from B4>
+    pids_limit: <from B4>
+    ports: <from A5>
 
 volumes:
-  pi:
-  herdr-config:
-  cache:
-  npm:
-  state:
+  <one per B6 row that applies>
 ```
+
 
 ### C6. Daily use (goes into the generated README)
 
