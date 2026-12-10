@@ -1,0 +1,179 @@
+# Two services: the long-lived `dev` container you work in, and the SQL Server
+# sidecar it talks to. There is no app to run: you enter `dev` with
+# `docker compose exec` (see shell.sh) and start Herdr and the agents yourself.
+# `dev` keeps running while you are detached.
+#
+# Every value is substituted from .env. Nothing secret is written in this file.
+
+name: ${COMPOSE_PROJECT_NAME:?set COMPOSE_PROJECT_NAME in .env}
+
+services:
+  dev:
+    build:
+      context: .
+      args:
+        # Your ids, so bind-mounted files keep your ownership.
+        USER_UID: ${USER_UID:-1000}
+        USER_GID: ${USER_GID:-1000}
+        # One pinned version per tool the image installs. Changing a value here
+        # (or in .env) and rebuilding is how a tool gets upgraded.
+        NODE_VERSION: ${NODE_VERSION:-24.24.0}
+        MISE_VERSION: ${MISE_VERSION:-2026.12.6}
+        LAZYGIT_VERSION: ${LAZYGIT_VERSION:-0.67.0}
+        YAZI_VERSION: ${YAZI_VERSION:-26.9.1}
+        DOTNET_VERSION: ${DOTNET_VERSION:-10.0.405}
+        DOTNET_EF_VERSION: ${DOTNET_EF_VERSION:-10.0.16}
+        USQL_VERSION: ${USQL_VERSION:-0.21.6}
+        PI_VERSION: ${PI_VERSION:-1.9.0}
+        HERDR_VERSION: ${HERDR_VERSION:-0.9.5}
+        SKILLS_CLI_VERSION: ${SKILLS_CLI_VERSION:-1.10.1}
+        MATTPOCOCK_SKILLS_REF: ${MATTPOCOCK_SKILLS_REF:-de544d8daf3a6da0c6e55fee8b0c136bef0b1b8e}
+
+    # The project name prefixes image, container and volume names, so two
+    # projects never share a volume or a container.
+    image: ${COMPOSE_PROJECT_NAME:?set COMPOSE_PROJECT_NAME in .env}-dev:latest
+    container_name: ${COMPOSE_PROJECT_NAME:?set COMPOSE_PROJECT_NAME in .env}-dev
+    hostname: dev
+    working_dir: /workspace
+
+    # Only what is listed here reaches the container. Compose reads the whole
+    # .env for substitution, but the container sees this list and nothing else.
+    environment:
+      TZ: ${TZ:-Etc/UTC}
+      COLORTERM: truecolor
+      # Commits made by agents carry your identity. Unsigned: re-sign on the
+      # host if your repository requires it.
+      GIT_AUTHOR_NAME: ${GIT_USER_NAME:?set GIT_USER_NAME in .env}
+      GIT_AUTHOR_EMAIL: ${GIT_USER_EMAIL:?set GIT_USER_EMAIL in .env}
+      GIT_COMMITTER_NAME: ${GIT_USER_NAME:?set GIT_USER_NAME in .env}
+      GIT_COMMITTER_EMAIL: ${GIT_USER_EMAIL:?set GIT_USER_EMAIL in .env}
+
+    # A6: services running on the host (your own SQL Server, a dev server) are
+    # reachable as host.docker.internal. Host gateway is what makes that resolve
+    # on Linux; Docker Desktop already provides it.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+    volumes:
+      # Required, with no default, so a missing WORKSPACE_DIR fails loudly
+      # instead of silently mounting an empty folder.
+      - ${WORKSPACE_DIR:?set WORKSPACE_DIR in .env}:/workspace
+      # Agents' logins and settings, Herdr's sessions and the package caches.
+      # One volume per tool, never one over the whole home directory, which
+      # would hide everything the image installed.
+      - pi:/home/dev/.pi
+      - herdr-config:/home/dev/.config/herdr
+      - herdr-state:/home/dev/.local/state/herdr
+      - cache:/home/dev/.cache
+      - npm:/home/dev/.npm
+      # Restored NuGet packages. A rebuild reuses them instead of downloading
+      # every package again, and `dotnet restore` survives a `down`.
+      - nuget:/home/dev/.nuget/packages
+      # holds sudo-requests.log and the skills stamp
+      - state:/home/dev/.local/state
+
+    # Start `dev` only once SQL Server answers, so the first connection an agent
+    # makes is not the one that fails. Remove this to have dev start regardless.
+    depends_on:
+      mssql:
+        condition: service_healthy
+
+    # B4 hardening. No extra capabilities, no way to gain them, a bounded number
+    # of processes. Never privileged, never the Docker socket, never host
+    # networking.
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 4096
+
+    # A6 options that are not ticked.
+    # restart: unless-stopped        # tick A6 to have the container return after a reboot
+    # mem_limit: 8g                  # tick A6 to bound memory
+    # cpus: 4                        # tick A6 to bound CPU
+
+    # A5: the app under development, reachable from the host on 127.0.0.1 only.
+    # The container side is published as-is, so make the app listen on
+    # 0.0.0.0, not localhost: `dotnet run --urls http://0.0.0.0:8080`.
+    # 8080 is the ASP.NET Core container default; 5000 and 5001 are what a
+    # project's launchSettings.json usually names.
+    ports:
+      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:5000:5000"
+      - "127.0.0.1:5001:5001"
+
+  # --- A6.1 dev service: SQL Server ----------------------------------------
+  # A separate container, not part of the image: nothing SQL Server-related is
+  # installed in `dev`, and agents reach this by the service name `mssql`
+  # instead of localhost. Its data lives in its own volume and is never mounted
+  # into `dev`.
+  mssql:
+    # SQL Server 2025 CU 11 on Ubuntu 24.04, pinned by digest. The plain
+    # `2025-latest` tag moves; this one does not. To move it on purpose:
+    #   docker pull mcr.microsoft.com/mssql/server:2025-latest
+    #   docker image inspect --format '{{index .RepoDigests 0}}' \
+    #     mcr.microsoft.com/mssql/server:2025-latest
+    image: mcr.microsoft.com/mssql/server:2025-CU11-ubuntu-24.04@sha256:05644dad1266ca3d445d1e8f6d2ebb9a6a03df9a39376e0f7b48917356dca9d9
+    # Microsoft builds this image for x86-64 only and does not support running
+    # it under emulation. This line is what makes the pull work on an Apple
+    # Silicon or arm64 Linux host, and a no-op on x86-64. Under QEMU user
+    # emulation (podman, arm64 Linux) the engine segfaults on startup, so there
+    # the alternatives are a SQL Server reached through host.docker.internal or
+    # a PostgreSQL sidecar instead.
+    platform: linux/amd64
+    # The image uses this name for @@SERVERNAME and for its own logs.
+    hostname: mssql
+    environment:
+      # Required by the licence, and the only way to accept it.
+      ACCEPT_EULA: "Y"
+      # The `sa` password. Required, from .env, never written in this file.
+      # At least 8 characters from at least 3 of: upper case, lower case,
+      # digits, symbols. SQL Server refuses to start with a weaker one.
+      MSSQL_SA_PASSWORD: ${MSSQL_SA_PASSWORD:?set MSSQL_SA_PASSWORD in .env}
+      # Developer is the free edition for development; the image default.
+      MSSQL_PID: ${MSSQL_PID:-Developer}
+      TZ: ${TZ:-Etc/UTC}
+    volumes:
+      # Databases, logs and configuration. `docker compose down` keeps it,
+      # `down -v` deletes it.
+      - mssql-data:/var/opt/mssql
+    # The engine takes 20-40 seconds to accept logins on a cold volume.
+    # sqlcmd lives in mssql-tools18 since SQL Server 2022 CU 14; the old
+    # /opt/mssql-tools path no longer exists in this image. -C trusts the
+    # self-signed certificate the image generates, -b makes a SQL error fail
+    # the check, and -l bounds each attempt so a check cannot hang.
+    # The password comes from the container's own environment, hence $$.
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "$$MSSQL_SA_PASSWORD" -C -b -l 2 -Q "SELECT 1" -o /dev/null
+      interval: 10s
+      timeout: 10s
+      retries: 12
+      start_period: 20s
+    # No cap_drop here: the image's launcher (launch_sqlservr.sh) prepares
+    # /var/opt/mssql and drops to the mssql user itself, and published guidance
+    # for it also lists SYS_PTRACE. Dropping every capability breaks that
+    # startup path. no-new-privileges still applies.
+    security_opt:
+      - no-new-privileges:true
+    # SQL Server is thread-heavy: 512+ worker threads plus its own. The limit is
+    # high on purpose, and still finite.
+    pids_limit: 8192
+    # A6: no restart policy is ticked for this starter.
+    # restart: unless-stopped
+    # No port is published: `dev` reaches SQL Server over the compose network by
+    # service name. To connect from the host with SSMS, Azure Data Studio or the
+    # VS Code MSSQL extension, uncomment the next line and keep it on 127.0.0.1.
+    # ports:
+    #   - "127.0.0.1:1433:1433"
+
+volumes:
+  pi:
+  herdr-config:
+  herdr-state:
+  cache:
+  npm:
+  nuget:
+  state:
+  mssql-data:

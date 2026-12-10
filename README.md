@@ -20,7 +20,7 @@ Different projects need different things: .NET for one, Node.js for another, one
 |---|---|
 | `prompt.md` | The prompt. A form (Part A), rules for the LLM (Part B) and the list of files to produce (Part C). |
 | `README.md` | This file. |
-| `starters/` | Ready-made results of the prompt, one folder per set of choices. [`starters/minimal`](starters/minimal/) is every default, built out in full. |
+| `starters/` | Ready-made results of the prompt, one folder per set of choices. [`starters/minimal`](starters/minimal/) is every default, built out in full; [`starters/dotnet-sqlserver`](starters/dotnet-sqlserver/) is a .NET 10 LTS project with a SQL Server sidecar. |
 
 ## What the prompt does
 

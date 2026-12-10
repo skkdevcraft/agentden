@@ -14,6 +14,7 @@ and a starter is just a worked example of it.
 | Starter | Runtime | Dev services | Agents | Git | Notes |
 |---|---|---|---|---|---|
 | [`minimal`](minimal/) | Python 3, Node 24 (for Pi) | none | Pi, Herdr | local only | Every default from the template, nothing else. The place to start. |
+| [`dotnet-sqlserver`](dotnet-sqlserver/) | .NET 10 LTS (SDK 10.0.405), Python 3, Node 24 (for Pi) | SQL Server 2025 | Pi, Herdr | local only | `dotnet-ef` installed, EF Core and `dotnet run` checked in the built image, SQL Server as the `mssql` sidecar. |
 
 More are added by running the prompt for another set of choices. Naming follows
 `<runtime>[-<tooling>][-<service>...]`, for example `dotnet-sqlserver`,
