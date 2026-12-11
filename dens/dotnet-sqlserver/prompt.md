@@ -1,7 +1,9 @@
 <!--
-  Filled copy of ../../prompt.md, the input that produced the files in this
-  folder. A1 is filled with placeholders on purpose: this is a starter, not a
-  project. Replace the A1 values with your own before you reuse it.
+  Filled copy of the template prompt at
+  https://github.com/skkdevcraft/agentden/blob/main/prompt.md, the input that
+  produced the files in this folder. A1 is filled with placeholders on purpose:
+  this is a den, not a project. Replace the A1 values with your own before you
+  reuse it.
 -->
 
 # agentden: container specification prompt
@@ -24,8 +26,8 @@ How to read this document:
 
 ### A1. Project
 
-- Project name (becomes `COMPOSE_PROJECT_NAME`, lowercase, no spaces): minimal
-- What I am building, in one line: a default agent sandbox with no project-specific runtimes or services
+- Project name (becomes `COMPOSE_PROJECT_NAME`, lowercase, no spaces): dotnet-sqlserver
+- What I am building, in one line: a .NET 10 LTS API with a SQL Server database beside it
 - Project folder on the host (`WORKSPACE_DIR`): /absolute/path/to/your/project
 - Git identity for commits made by agents. Name (for example `Your Name (agent)`): Your Name (agent) Email: you@example.com
 
@@ -58,14 +60,14 @@ The runtime each agent needs is added automatically: Node.js for the npm agents,
 ### A3. Runtimes for your project
 
 - [x] **Python 3**: included by default because agents use it constantly for scripts and quick checks. Untick to remove.
-- [ ] .NET SDK, version: ___
+- [x] .NET SDK, version: 10.0.405 (the .NET 10 LTS SDK: runtime and ASP.NET Core 10.0.16)
 - [ ] Node.js project tooling (`pnpm` or `yarn` through corepack, TypeScript), version: ___
 - [ ] Python project tooling (`uv`, a specific Python version): ___
 - [ ] Go, version: ___
 - [ ] Rust (through `rustup`)
 - [ ] Java: JDK version ___, plus Maven or Gradle
-- [ ] Other: ___
-- [x] **Native build toolchain** (`build-essential`, `pkg-config`, `libssl-dev`, `zlib1g-dev`), so native npm modules and Python wheels can compile
+- [x] Other: `dotnet-ef` 10.0.16, the EF Core migrations tool, installed as a pinned global tool through mise's `dotnet:` backend rather than into a project's tool manifest
+- [ ] **Native build toolchain** (`build-essential`, `pkg-config`, `libssl-dev`, `zlib1g-dev`), so native npm modules and Python wheels can compile
 
 Nothing that is unticked here, and not needed by a ticked agent, may be present in the image.
 
@@ -110,6 +112,7 @@ Nothing that is unticked here, and not needed by a ticked agent, may be present 
 - [ ] Database client: `sqlite3`
 - [ ] Database client: `postgresql-client`
 - [ ] Database client: `redis-tools`
+- [x] Database client: `usql` (universal SQL client, one static binary) so agents can query the `mssql` sidecar from inside `dev`
 - [ ] Other system packages: ___
 
 ### A5. Ports and keys
@@ -119,8 +122,8 @@ Ticked ports are published to `127.0.0.1` only (host:container, same number on b
 - [ ] 3000: Node, React, Next.js
 - [ ] 5173: Vite
 - [ ] 4200: Angular
-- [ ] 8080: generic HTTP, Spring, the .NET 8+ container default
-- [ ] 5000 and 5001: classic ASP.NET Core (check `launchSettings.json`)
+- [x] 8080: generic HTTP, Spring, the .NET 8+ container default
+- [x] 5000 and 5001: classic ASP.NET Core (check `launchSettings.json`)
 - [ ] 8000: Django, FastAPI
 - [ ] 9229: Node debugger
 - [ ] Other: ___
@@ -147,7 +150,7 @@ If none is ticked, each agent uses its own login flow, and the login is kept in 
 Compose sidecars that run next to `dev`, in the same project and on the same network, so agents reach them by service name without a Docker daemon inside `dev`. Nothing here is installed in the image. Tick the ones you want; the implementer picks the image digest, version, credentials, data volume, healthcheck and ports.
 
 - [ ] **PostgreSQL**
-- [ ] **SQL Server**
+- [x] **SQL Server**: SQL Server 2025, Developer edition, reachable as `mssql:1433` from `dev`
 - [ ] **Redis**
 - [ ] **Mailpit**: catches outgoing mail and shows it in a web UI
 

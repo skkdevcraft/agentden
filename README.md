@@ -18,9 +18,9 @@ Different projects need different things: .NET for one, Node.js for another, one
 
 | File | Purpose |
 |---|---|
-| `prompt.md` | The prompt. A form (Part A), rules for the LLM (Part B) and the list of files to produce (Part C). |
+| [`prompt.md`](https://github.com/skkdevcraft/agentden/blob/main/prompt.md) | The prompt. A form (Part A), rules for the LLM (Part B) and the list of files to produce (Part C). |
 | `README.md` | This file. |
-| `starters/` | Ready-made results of the prompt, one folder per set of choices. [`starters/minimal`](starters/minimal/) is every default, built out in full; [`starters/dotnet-sqlserver`](starters/dotnet-sqlserver/) is a .NET 10 LTS project with a SQL Server sidecar. |
+| [`dens/`](https://github.com/skkdevcraft/agentden/tree/main/dens) | Ready-made dens: results of the prompt, one folder per set of choices. [`dens/minimal`](https://github.com/skkdevcraft/agentden/tree/main/dens/minimal) is every default, built out in full; [`dens/dotnet-sqlserver`](https://github.com/skkdevcraft/agentden/tree/main/dens/dotnet-sqlserver) is a .NET 10 LTS project with a SQL Server sidecar. |
 
 ## What the prompt does
 
@@ -32,7 +32,7 @@ Different projects need different things: .NET for one, Node.js for another, one
 
 When you give the prompt to an LLM, it reads your form, asks about anything important you left blank, and produces the files.
 
-If you would rather start from a worked example than from the form, copy a folder from `starters/`: the filled-in prompt sits next to the files it produced.
+If you would rather start from a worked example than from the form, copy a folder from [`dens/`](https://github.com/skkdevcraft/agentden/tree/main/dens): the filled-in prompt sits next to the files it produced.
 
 ## Quick start
 

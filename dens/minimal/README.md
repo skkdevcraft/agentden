@@ -1,8 +1,9 @@
-# agentden minimal starter
+# agentden minimal den
 
-A ready-made result of [`prompt.md`](../../prompt.md): the smallest useful agent sandbox
-from the default choices, with every file the prompt asks for. Copy it, change
-`Part A` in `prompt.md` if you want something else, or edit the files directly.
+A ready-made result of [`prompt.md`](https://github.com/skkdevcraft/agentden/blob/main/prompt.md):
+the smallest useful agent sandbox from the default choices, with every file the
+prompt asks for. Copy it, change `Part A` in `prompt.md` if you want something
+else, or edit the files directly.
 
 - **Agents:** Pi, with Herdr to run several at once.
 - **Runtimes:** Python 3 (system), Node 24 (for Pi), native build toolchain.

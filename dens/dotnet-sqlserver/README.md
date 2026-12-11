@@ -1,6 +1,6 @@
-# agentden .NET and SQL Server starter
+# agentden .NET and SQL Server den
 
-A ready-made result of [`prompt.md`](../../prompt.md): an agent sandbox for a .NET
+A ready-made result of [`prompt.md`](https://github.com/skkdevcraft/agentden/blob/main/prompt.md): an agent sandbox for a .NET
 project that needs a SQL Server database, with every file the prompt asks for.
 Copy it, change Part A in `prompt.md` if you want something else, or edit the
 files directly.
@@ -287,7 +287,7 @@ on 2026-12-10:
 - **Pi** is published as `@earendil-works/pi-coding-agent` (the name in
   `prompt.md` is the old one) and requires Node >= 22.19.
 - **Herdr 0.9.5**, **mise 2026.12.6** and their release checksums, plus the
-  `ubuntu:24.04` digest, are the same pins the `minimal` starter uses.
+  `ubuntu:24.04` digest, are the same pins the `minimal` den uses.
 - **`skills` CLI** flags (`add <owner/repo>@<commit> --skill '*' -g -a pi --copy -y`).
 - **The image builds end to end**, run with rootless podman 5.x on arm64 as
   `podman build --build-arg USER_UID=$(id -u) --build-arg USER_GID=$(id -g) .`.
