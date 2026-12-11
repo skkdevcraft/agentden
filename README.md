@@ -1,6 +1,8 @@
 # agentden
 
-**An isolated, shell-first dev environment in a Docker image — preloaded with agent, herdr, skills, git, and more.**
+**An isolated, shell-first dev environment in a Docker image — preloaded with harness, herdr, skills, git, and more.**
+
+> Your agent gets a den: room to work without distractions.
 
 `agentden` builds a disposable, sandboxed development container. `docker run` in, drop into a shell, and use `herdr` in the terminal without touching your host machine. Everything you need is already installed.
 
